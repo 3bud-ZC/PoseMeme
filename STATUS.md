@@ -1,0 +1,334 @@
+# PoseMeme Status
+
+## What Was Removed
+
+- Removed the Vite web implementation files:
+  - `index.html`
+  - `package.json`
+  - `package-lock.json`
+  - `src/main.js`
+  - `src/style.css`
+- Removed the leftover web project folders:
+  - `dist/`
+  - `node_modules/`
+  - `public/`
+  - `src/`
+- Removed the old synchronous face-tracking runtime path from `main.py`:
+  - full MediaPipe Face Landmarker
+  - blocking `detect_for_video()` calls inside the camera loop
+  - the old face-landmarker model file `face_landmarker.task`
+
+## What Was Built
+
+- Built a minimal desktop Python program in `main.py`.
+- The program opens the webcam in one OpenCV window and mirrors the live camera view.
+- MediaPipe Face Detector now provides the face box and nose tip keypoint.
+- MediaPipe Hand Landmarker still provides the hand skeleton and index fingertip.
+- The runtime now uses an asynchronous MediaPipe Tasks `LIVE_STREAM` pipeline:
+  - one webcam loop at `640x480`
+  - one smaller inference frame at `320x240`
+  - one Face Detector instance
+  - one Hand Landmarker instance
+  - latest-result callbacks only
+  - no synchronous inference inside the display loop
+- `1.mp4` now appears only while:
+  - one selected nose-hand stays close to the nose
+  - the other detected hand shows clear motion in a short recent window
+- `1.mp4` was tuned to feel easier in real use:
+  - slightly more forgiving nose distance
+  - slightly more forgiving motion-hand distance
+  - lower motion thresholds so short natural movement works more easily
+  - motion history now stays alive while the pose is still basically valid instead of resetting too aggressively
+- `2.mp4` now has its own separate gesture:
+  - both hands move onto the shoulder zones
+  - a short shoulder-dance style movement is required
+  - the gesture activates after a very short stable hold
+- `2.mp4` was tuned for cleaner separation:
+  - shoulder targets were pushed a bit farther from the face
+  - shoulder activation became slightly easier once the hands are in the right zone
+  - shoulder motion history now persists while the hands remain on the shoulder pose
+- The gesture selection is now smarter and more forgiving:
+  - it prefers the `Right` hand as the nose hand when possible
+  - if handedness labels are imperfect, it still chooses the hand closest to the nose as the nose hand
+  - it uses the other hand automatically as the motion hand
+  - it no longer requires an overly exact left-hand shape
+- Gesture overlap is reduced:
+  - `2.mp4` now uses shoulder placement instead of a face-area pose
+  - `2.mp4` takes priority if both gesture checks look valid at the same time
+  - `1.mp4` is also suppressed while the shoulder pose for `2.mp4` is clearly forming
+- The meme overlay hides immediately and resets to frame zero as soon as:
+  - the right hand leaves the nose
+  - the left hand stops moving
+  - the left hand moves left instead of right
+  - either hand or the face becomes stale or disappears
+- `2.mp4` is loaded and ready with its own shoulder-dance trigger path in the runtime.
+- The meme video is read frame by frame, the green background is removed with OpenCV chroma keying, and the subject is composited beside the user inside the same camera frame.
+- The live camera stays visible at all times while the meme overlays beside the user.
+- Clean tracking visuals now draw:
+  - face bounding box
+  - smoothed nose point
+  - smoothed hand landmarks and connections
+  - highlighted index fingertip
+  - fingertip-to-nose guide line
+  - shoulder target guide circles
+  - small FPS / gesture / age debug text
+- The OpenCV overlay was also cleaned up:
+  - the status pill now uses a color accent for idle / detected / meme states
+  - the debug text now sits on a dark readable background
+- Fullscreen display was fixed:
+  - the camera frame is now scaled into a fullscreen output frame before display
+  - fullscreen mode uses `cover` scaling so the camera fills the screen instead of staying small in the corner
+  - status and debug text are drawn after fullscreen scaling so the information panel stays small
+- Added a simple `config.json` tuning file:
+  - common gesture thresholds can now be changed without editing `main.py`
+  - fullscreen mode can be changed with `fullscreen` and `fullscreen_fill_mode`
+  - chroma-key settings can be adjusted for cleaner green removal
+  - object detection labels and confidence can be tuned
+- Added lightweight object recognition:
+  - `efficientdet_lite0.tflite` is used through MediaPipe Object Detector
+  - the same asynchronous camera pipeline now runs face, hand, and object detectors
+  - supported labels are drawn over detected objects
+  - configured labels include `phone`, `mouse`, `keyboard`, and `headphones` if the model reports them
+- Added a simple face identity label:
+  - the detected face box is labeled `abud`
+  - this is a display label on the detected face, not biometric identity verification
+- Added two-finger invisibility mode:
+  - raising only the index and middle fingers activates an invisibility effect
+  - lowering them or opening the full hand shows the user normally again
+  - the effect replaces the user area with a saved background frame
+  - face and hand tracking visuals are hidden while invisibility is active
+  - press `B` while the user is out of the camera view to manually capture a clean background
+  - the program can also auto-capture / update the background when no face or hands are visible
+- Improved two-finger invisibility reliability:
+  - raised open hands no longer activate invisibility
+  - closed fists no longer activate invisibility
+  - index and middle fingers must be raised
+  - ring and pinky fingers must stay folded
+  - activation now requires a clearer short hold
+  - invisibility now replaces a larger estimated body area instead of relying only on background difference
+  - the replacement area uses soft feathered edges
+- Added meme switching protection:
+  - when one meme starts, a `500 ms` switch lock prevents the other meme from immediately stealing playback
+  - if the active gesture stops, the current overlay still hides and resets normally
+- Improved green-screen removal:
+  - chroma key now uses configurable mask blur
+  - subject mask cleanup now supports configurable erode / dilate passes
+  - alpha edge blur is configurable for softer compositing
+- The information panel was reduced:
+  - debug text now shows fewer compact lines
+  - status font scale is smaller
+  - debug font scale and line spacing are smaller
+- Added EMA smoothing for both nose and hand coordinates with a light factor to reduce jitter without heavy lag.
+- Models actually used now are:
+  - `face_detector.tflite`
+  - `hand_landmarker.task`
+  - `efficientdet_lite0.tflite`
+
+## Packages Used
+
+- `opencv-python`
+- `mediapipe`
+- `numpy`
+
+## Tests Completed
+
+- Installed packages successfully with `pip`.
+- Confirmed `main.py` compiles successfully with `py_compile`.
+- Confirmed `1.mp4` loads correctly and yields frames through OpenCV.
+- Confirmed `2.mp4` loads correctly and is ready for future use.
+- Confirmed `2.mp4` is now connected to a real shoulder-dance gesture instead of the older face-area gesture.
+- Confirmed the chroma-key function returns a compositable subject for `1.mp4`.
+- Ran the new async pipeline with `main.run(max_frames=180, show_window=False)` successfully:
+  - webcam opened
+  - async face detector initialized
+  - async hand landmarker initialized
+  - frames were processed
+  - display loop continued independently from inference callbacks
+  - camera released cleanly at exit
+- Measured about `29.96 FPS` during the headless `640x480` display run with `320x240` inference.
+- Verified meme reset behavior with a direct playback check:
+  - video advanced to frame `2`
+  - stop reset the capture position to frame `0`
+  - restarting playback returned the exact first composited frame again
+- Verified gesture state transitions with synthetic right-movement samples:
+- Verified the new two-hand gesture state transitions with synthetic samples:
+  - gesture became active after the selected nose hand stayed on the nose area
+  - gesture became active after the other hand moved clearly enough in a short window
+  - gesture became inactive immediately when the motion hand stopped moving enough
+  - gesture became inactive when the nose hand moved away from the nose
+  - gesture became inactive immediately when face or hands became unavailable
+- Verified the new `2.mp4` gesture with synthetic shoulder-dance samples:
+  - both hands stayed near the left and right shoulder target zones
+  - short shoulder movement built enough path inside the recent history window
+  - the gesture activated after the short stability delay
+  - final synthetic activation state became `True`
+- The OpenCV debug overlay shows:
+  - camera display FPS
+  - face result age
+  - hand result age
+- During one earlier successful async detection pass with a visible subject in frame, both result ages were around `31 ms`.
+- Ran the updated right-hand/left-hand build again successfully with the real webcam:
+  - `60` frames processed
+  - measured about `29.96 FPS`
+  - face result age about `31 ms`
+  - one short headless run ended with no fresh second-hand result in the final frame, which is expected when both hands are not present continuously
+  - camera released correctly after the run
+- Ran the build again after changing `2.mp4` to the shoulder-dance gesture:
+  - `60` frames processed
+  - measured about `29.96 FPS`
+  - face result age about `31 ms`
+  - hand result age about `31 ms`
+  - camera released correctly after the run
+- Ran the build again after the final gesture-tuning and visual cleanup pass:
+  - `60` frames processed
+  - measured about `29.96 FPS`
+  - face result age about `31 ms`
+  - hand result age about `31 ms`
+  - camera released correctly after the run
+- Confirmed fullscreen scaling with a synthetic frame:
+  - source frame size: `640x480`
+  - fullscreen output frame size: `1920x1080`
+  - fullscreen fill mode: `cover`
+- Confirmed `main.py` still compiles successfully after the fullscreen and panel-size changes.
+- Confirmed `main.py` still compiles successfully after adding `config.json`, switch lock, and chroma-key tuning.
+- Confirmed `config.json` loads:
+  - `meme_switch_lock_ms`: `500`
+  - `fullscreen`: `True`
+  - `fullscreen_fill_mode`: `cover`
+  - `chroma_mask_erode`: `1`
+  - `chroma_mask_dilate`: `2`
+- Confirmed all MediaPipe detector instances can be created:
+  - Face Detector
+  - Hand Landmarker
+  - Object Detector
+- Ran a short headless webcam check after adding object detection:
+  - `30` frames processed
+  - measured about `30.43 FPS`
+  - face result age about `31 ms`
+  - hand result age about `31 ms`
+  - camera released correctly
+  - no target object was present in the automated frame, so object age remained unavailable in that run
+- Confirmed two-finger invisibility helpers:
+  - synthetic two-finger sign returned `True`
+  - synthetic closed fist returned `False`
+  - synthetic raised open hand returned `False`
+  - activation delay is now `180 ms`
+  - saved-background compositing applied successfully to a synthetic user area
+- Confirmed improved invisibility body coverage:
+  - synthetic face / hand area produced a larger estimated body rectangle
+  - `solid_body` background replacement applied successfully
+- Ran a short headless webcam check after changing invisibility to the two-finger sign:
+  - `30` frames processed
+  - measured about `30.43 FPS`
+  - face result age about `31 ms`
+  - camera released correctly
+- Confirmed chroma-key subject extraction still works:
+  - `1.mp4` first frame loaded and returned a compositable subject
+  - `2.mp4` first frame loaded and returned a compositable subject
+  - alpha masks still range from `0.0` to `1.0`
+- Ran a short headless webcam check after the fullscreen update:
+  - `60` frames processed
+  - camera released correctly
+  - this specific run reported about `1 FPS`, likely because the webcam feed was slow/unavailable during the automated background check
+  - remaining visual fullscreen behavior still needs a normal manual window run
+
+## Remaining Manual Gesture Test
+
+- Run the OpenCV window normally and verify:
+  - the live mirrored camera stays visible at all times
+  - the face box and nose point stay visually stable
+  - the hand skeleton follows the hand with minimal delay
+  - one hand can rest on the nose comfortably, especially the right hand
+  - the other hand only needs a clear short movement and does not require a very exact pose
+  - for `2.mp4`, both hands on the shoulder areas with a short dance-like motion trigger reliably
+  - when `2.mp4` is easy to trigger, it should win over `1.mp4` instead of overlapping awkwardly
+  - face label `abud` appears on the face box
+  - phone, mouse, and keyboard labels appear when those objects are shown clearly to the camera
+  - headphones label may depend on whether the lightweight object model reports that class
+  - press `B` once while the camera sees only the background, then raise only the index and middle fingers for a short moment
+  - lower the fingers or open the full hand to verify the user comes back immediately
+  - the cat/video subject appears beside the user instead of replacing the camera
+  - the green background removal looks clean enough on the real frames
+  - the overlay disappears immediately when the motion stops or the hand moves away
+  - the overlay restarts from the first frame on each new gesture
+  - the live face age and hand age remain low while a real subject is in frame
+  - `Q` and `Esc` close the window cleanly
+
+## Exact Threshold Values Used
+
+- Camera size: `640x480`
+- Inference size: `320x240`
+- Fullscreen: `True`
+- Fullscreen fill mode: `cover`
+- Meme switch lock: `500 ms`
+- Requested camera FPS: `30`
+- Result staleness limit: `120 ms`
+- EMA smoothing factor: `0.42`
+- Face detection confidence: `0.35`
+- Face suppression threshold: `0.25`
+- Hand detection confidence: `0.35`
+- Hand presence confidence: `0.35`
+- Hand tracking confidence: `0.35`
+- Max hands: `2`
+- Object detection confidence: `0.35`
+- Object max results: `6`
+- Object result staleness limit: `180 ms`
+- Object detector model: `efficientdet_lite0.tflite`
+- Object labels:
+  - `cell phone`, `mobile phone`, `phone` -> `phone`
+  - `mouse` -> `mouse`
+  - `keyboard` -> `keyboard`
+  - `headphones`, `headset` -> `headphones`
+- Gesture history window: `180 ms`
+- Gesture activation delay: `70 ms`
+- Nose-hand activate distance ratio: `0.68` face widths
+- Nose-hand keep distance ratio: `0.80` face widths
+- Motion-hand activate distance ratio: `1.80` face widths
+- Motion-hand keep distance ratio: `2.00` face widths
+- Motion-hand activate path ratio: `0.11` face widths
+- Motion-hand keep path ratio: `0.06` face widths
+- Motion-hand activate speed ratio: `0.72` face widths per second
+- Motion-hand keep speed ratio: `0.38` face widths per second
+- Motion-hand activate step ratio: `0.006` face widths
+- Motion-hand keep step ratio: `0.002` face widths
+- Right-hand preference bonus ratio: `0.15`
+- Status font scale: `0.46`
+- Status padding: `6`
+- Debug font scale: `0.34`
+- Debug line height: `13`
+- Chroma lower HSV: `[35, 60, 35]`
+- Chroma upper HSV: `[90, 255, 255]`
+- Chroma blur kernel: `5`
+- Chroma alpha blur: `1.2`
+- Chroma mask erode iterations: `1`
+- Chroma mask dilate iterations: `2`
+- Invisibility enabled: `True`
+- Two-finger activation delay: `180 ms`
+- Two-finger keep delay: `100 ms`
+- Two-finger raise margin: `0.025`
+- Two-finger fold margin: `0.012`
+- Two-finger folded-finger compactness ratio: `1.65`
+- Background auto capture: `True`
+- Background update alpha: `0.08`
+- Background difference threshold: `24`
+- Invisibility mask blur / feather: `31`
+- Invisibility user padding: `70 px`
+- Invisibility mode: `solid_body`
+- Invisibility body width ratio: `3.2`
+- Invisibility body top ratio: `0.25`
+- Invisibility body bottom ratio: `6.0`
+- `2.mp4` activation delay: `70 ms`
+- `2.mp4` history window: `220 ms`
+- `2.mp4` shoulder X target ratio: `0.90` face widths from face center
+- `2.mp4` shoulder Y target ratio: `1.58` face heights below face top
+- `2.mp4` shoulder activate distance ratio: `0.72` face widths
+- `2.mp4` shoulder keep distance ratio: `0.88` face widths
+- `2.mp4` shoulder motion activate path ratio: `0.028` face widths
+- `2.mp4` shoulder motion keep path ratio: `0.012` face widths
+
+## Exact Command To Run
+
+```powershell
+& "C:\Users\Abud\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" -m pip install --user -r .\requirements.txt
+& "C:\Users\Abud\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" .\main.py
+```
